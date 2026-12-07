@@ -1,7 +1,6 @@
 "use strict";
 
 import CryptoJS from "crypto-js";
-import pollingtoevent from "polling-to-event";
 import https from "https";
 import axios from "axios";
 import crypto from "crypto";
@@ -10,8 +9,6 @@ let Service, Characteristic;
 
 var apibasepath = "/system_http_api/API_REV01";
 var hPath = "API_REV01";
-let CurrentState = 3;
-let TargetState = 3;
 
 var alarmStatus = {
   "Armed Stay": 0,
@@ -106,85 +103,62 @@ HoneywellTuxedoAccessory.prototype = {
   init: function () {
     var self = this;
 
-    // Set up continuous polling if configured
     if (self.debug) self.log("[init] Polling is set to : " + self.polling);
-    if (self.polling) {
-      self.log("Starting polling with an interval of %s ms", self.pollInterval);
-      var emitterConfig = [
-        {
-          method: self.handleSecuritySystemCurrentStateGet.bind(this),
-          property: "current state",
-          characteristic: Characteristic.SecuritySystemCurrentState,
-        },
-        {
-          method: self.handleSecuritySystemTargetStateGet.bind(this),
-          property: "target state",
-          characteristic: Characteristic.SecuritySystemTargetState,
-        },
-      ];
+    if (!self.polling) return;
 
-      emitterConfig.forEach((config) => {
-        var emitter = pollingtoevent(
-          function (done) {
-            config.method(function (err, result) {
-              done(err, result);
-            });
-          },
-          { longpolling: true, interval: self.pollInterval }
-        );
+    self.log("Starting polling with an interval of %s ms", self.pollInterval);
 
-        emitter.on("longpoll", function (state) {
-          if (state != 5) {
-            self.log(
-              "Polling noticed %s change to %s, notifying devices",
-              config.property,
-              state
-            );
-            if (config.property === "target state") {
-              if (state == 4) {
-                // Homekit doesn't accept a triggered value for target state, hence set the targetstate to last known target state
-                if (self.debug)
-                  self.log(
-                    "Received target state 4, setting target state to lastTargetState: " +
-                      self.lastTargetState
-                  );
-                self.SecuritySystem.getCharacteristic(
-                  config.characteristic
-                ).setValue(self.lastTargetState);
-              } else {
-                self.lastTargetState = state;
-                self.SecuritySystem.getCharacteristic(
-                  config.characteristic
-                ).setValue(state);
-              }
-            } else {
-              self.SecuritySystem.getCharacteristic(
-                config.characteristic
-              ).setValue(state);
+    var pollOnce = function () {
+      getAlarmMode.apply(self, [
+        function (value) {
+          var statusString = parseStatusString(value, self.log);
+          var state = alarmStatus[statusString];
+
+          if (state === undefined) {
+            if (statusString.indexOf("Secs Remaining") !== -1) {
+              return; // Transitional exit/entry delay; keep current state
             }
-
-            // Set Statusfault characteristic to no fault
-            self.SecuritySystem.getCharacteristic(
-              Characteristic.StatusFault
-            ).setValue(0);
-          } else {
-            // When state is 5, an error has been encountered
-            self.SecuritySystem.getCharacteristic(
-              Characteristic.StatusFault
-            ).setValue(1);
-            self.log("Security system state unavailable, setting state to fault");
+            self.log("[poll] Unknown alarm state: " + statusString);
+            return;
           }
-        });
 
-        emitter.on("error", function (err) {
-          self.log("Polling of %s failed, error was %s", config.property, err);
-          // Set Statusfault characteristic to General Fault
+          if (state === 5) {
+            // Panel returned "Not available" or "Error" — flag fault, don't overwrite with stale state
+            self.SecuritySystem.getCharacteristic(
+              Characteristic.StatusFault
+            ).updateValue(1);
+            if (self.debug)
+              self.log(
+                "[poll] Panel unavailable (" +
+                  statusString +
+                  "), skipping state update"
+              );
+            return;
+          }
+
+          // Valid state received
+          self.lastValidCurrentState = state;
+          self.SecuritySystem.getCharacteristic(
+            Characteristic.SecuritySystemCurrentState
+          ).updateValue(state);
+
+          if (state !== 4) {
+            self.lastTargetState = state;
+            self.SecuritySystem.getCharacteristic(
+              Characteristic.SecuritySystemTargetState
+            ).updateValue(state);
+          }
+
           self.SecuritySystem.getCharacteristic(
             Characteristic.StatusFault
-          ).setValue(1);
-        });
-      });
-    }
+          ).updateValue(0);
+        },
+      ]);
+    };
+
+    // Run once on startup, then on the configured interval
+    pollOnce();
+    setInterval(pollOnce, self.pollInterval);
   },
 
   getServices: function () {
@@ -217,7 +191,7 @@ HoneywellTuxedoAccessory.prototype = {
             ", alarmStatus is: " +
             alarmStatus[statusString]
         );
-      CurrentState =
+      let currentState =
         alarmStatus[statusString] === undefined
           ? 3
           : alarmStatus[statusString];
@@ -238,13 +212,13 @@ HoneywellTuxedoAccessory.prototype = {
           "[returnCurrentState] Received value: " +
             value +
             ", corresponding current state: " +
-            CurrentState
+            currentState
         );
 
-      if (CurrentState != 5) {
-        this.lastValidCurrentState = CurrentState;
+      if (currentState != 5) {
+        this.lastValidCurrentState = currentState;
       } else {
-        CurrentState = this.lastValidCurrentState;
+        currentState = this.lastValidCurrentState;
         if (this.debug)
           this.log(
             "[handleSecuritySystemCurrentStateGet] Current state was Not available / error, returning the last known good state: " +
@@ -252,7 +226,7 @@ HoneywellTuxedoAccessory.prototype = {
           );
       }
 
-      callback(null, CurrentState);
+      callback(null, currentState);
     }
   },
 
@@ -265,17 +239,19 @@ HoneywellTuxedoAccessory.prototype = {
 
     function returnTargetState(value) {
       var statusString = parseStatusString(value, this.log);
+      let targetState;
+
       if (statusString.indexOf("Secs Remaining") != -1) {
-        TargetState = this.lastTargetState;
+        targetState = this.lastTargetState;
       } else {
-        TargetState =
+        targetState =
           alarmStatus[statusString] === undefined
             ? 3
             : alarmStatus[statusString];
 
         // Homekit doesn't accept a targetState of 4 (triggered) or 5 (error), return lastTargetState
-        if (TargetState == 4 || TargetState == 5) {
-          TargetState = this.lastTargetState;
+        if (targetState == 4 || targetState == 5) {
+          targetState = this.lastTargetState;
           if (this.debug)
             this.log(
               "[handleSecuritySystemTargetStateGet] Target state was 4/5, returning lastTargetState: " +
@@ -300,9 +276,9 @@ HoneywellTuxedoAccessory.prototype = {
           "[returnTargetState] Received value: " +
             value +
             ", corresponding target state: " +
-            TargetState
+            targetState
         );
-      callback(null, TargetState);
+      callback(null, targetState);
     }
   },
 
@@ -316,15 +292,19 @@ HoneywellTuxedoAccessory.prototype = {
           value
       );
 
-    TargetState = value;
+    this.lastTargetState = value;
 
-    // Capture the last target state if it isn't disarmed
-    if (value != 3) this.lastTargetState = value;
-
-    if (value == 0) armAlarm.apply(this, ["STAY", callback]);
-    if (value == 1) armAlarm.apply(this, ["AWAY", callback]);
-    if (value == 2) armAlarm.apply(this, ["NIGHT", callback]);
-    if (value == 3) disarmAlarm.apply(this, [callback]);
+    if (value == 0) {
+      armAlarm.apply(this, ["STAY", callback]);
+    } else if (value == 1) {
+      armAlarm.apply(this, ["AWAY", callback]);
+    } else if (value == 2) {
+      armAlarm.apply(this, ["NIGHT", callback]);
+    } else if (value == 3) {
+      disarmAlarm.apply(this, [callback]);
+    } else {
+      callback(new Error("Invalid target state: " + value));
+    }
   },
 };
 
@@ -335,7 +315,8 @@ function parseStatusString(value, log) {
       return parsed.Status.toString().trim();
     }
   } catch (err) {
-    if (log) log("[parseStatusString] Failed to parse response JSON: " + err.message);
+    if (log)
+      log("[parseStatusString] Failed to parse response JSON: " + err.message);
   }
   return "Error";
 }
@@ -416,14 +397,16 @@ function getAlarmMode(callback) {
 }
 
 function armAlarm(mode, callback) {
+  var self = this;
   var pID = 1;
+  var uCode = String(this.uCode).trim();
   var dataCnt = encryptData.apply(this, [
     "arming=" +
       mode +
       "&pID=" +
       pID +
       "&ucode=" +
-      parseInt(this.uCode) +
+      uCode +
       "&operation=set",
   ]);
   var url = this.protocol + "://" + this.host;
@@ -438,27 +421,30 @@ function armAlarm(mode, callback) {
         " dataCnt: " +
         dataCnt +
         " header: " +
-        header +
-        " api_key_enc: " +
-        this.api_key_enc
+        header
     );
   callAPI_POST.apply(this, [
     url,
     dataCnt,
     dataCnt.length,
     CryptoJS.HmacSHA1(header, this.api_key_enc),
-    finishArming,
+    function (resp) {
+      var status = parseStatusString(resp, self.log);
+      if (status === "Error" || status === "Not available") {
+        callback(new Error("Failed to arm alarm: " + status));
+      } else {
+        callback(null);
+      }
+    },
   ]);
-
-  function finishArming() {
-    callback(null);
-  }
 }
 
 function disarmAlarm(callback) {
+  var self = this;
   var pID = 1;
+  var uCode = String(this.uCode).trim();
   var dataCnt = encryptData.apply(this, [
-    "pID=" + pID + "&ucode=" + parseInt(this.uCode) + "&operation=set",
+    "pID=" + pID + "&ucode=" + uCode + "&operation=set",
   ]);
   var url = this.protocol + "://" + this.host;
   if (this.port != "") url += ":" + this.port;
@@ -472,21 +458,22 @@ function disarmAlarm(callback) {
         " dataCnt: " +
         dataCnt +
         " header: " +
-        header +
-        " api_key_enc: " +
-        this.api_key_enc
+        header
     );
   callAPI_POST.apply(this, [
     url,
     dataCnt,
     dataCnt.length,
     CryptoJS.HmacSHA1(header, this.api_key_enc),
-    finishDisarming,
+    function (resp) {
+      var status = parseStatusString(resp, self.log);
+      if (status === "Error" || status === "Not available") {
+        callback(new Error("Failed to disarm alarm: " + status));
+      } else {
+        callback(null);
+      }
+    },
   ]);
-
-  function finishDisarming() {
-    callback(null);
-  }
 }
 
 function decryptData(data) {
