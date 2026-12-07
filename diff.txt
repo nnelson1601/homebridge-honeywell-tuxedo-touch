@@ -1,0 +1,589 @@
+diff --git a/README.md b/README.md
+index 4eeaeed..6e6bda0 100644
+--- a/README.md
++++ b/README.md
+@@ -1,112 +1,28 @@
+ # homebridge-honeywell-tuxedo-touch
+-Homebridge plugin for the [Honeywell Tuxedo Touch Wifi security system](https://www.honeywellhome.com/us/en/products/security/security-systems/tuxwifiw-white-tuxedo-touch-7-in-graphic-touchscreen-tuxwifiw/).
+ 
+-This plugin exposes the Honeywell Tuxedo Touch Wifi unit as a security system accessory in Homekit through [Homebridge](http://homebridge.io)
+-
+-## Installation
+-
+-1. Install homebridge using: npm install -g homebridge
+-2. Install homebridge-honeywell-tuxedo-touch using: npm install -g homebridge-honeywell-tuxedo-touch
+-3. Update your configuration file. See sample-config.json in this repository for a sample.
++A personal [Homebridge](https://homebridge.io/) accessory plugin for integrating a **Honeywell Tuxedo Touch** security panel into Apple Home via the panel's local `API_REV01` interface.
+ 
+ ## Features
+-This plugin currently only supports the security system feature of the Honeywell Tuxedo Touch unit. It maps the following modes:
+-<table style='align:center'>
+-  <tr><td><b>Homekit Mode</b></td><td><b>Tuxedo Mode</b></td></tr>
+-  <tr><td>Home </td><td>Stay</td></tr>
+-  <tr><td>Night </td><td>Night</td></tr>
+-  <tr><td>Away </td><td>Away</td></tr>
+-  <tr><td>Off </td><td>Disarm</td></tr>
+-</table>
+-
+-and the following tuxedo state mappings are applied:
+-<table style='align:center'>
+-  <tr><td><b>Tuxedo State</b></td><td><b>Homekit security state</b></td></tr>
+-  <tr><td>Armed Stay</td><td>Stay</td></tr>
+-  <tr><td>Armed Stay Fault</td><td>Stay</td></tr>
+-  <tr><td>Armed Away</td><td>Away</td></tr>
+-  <tr><td>Armed Away Fault</td><td>Away</td></tr>
+-  <tr><td>Armed Night</td><td>Night</td></tr>
+-  <tr><td>Armed Night Fault</td><td>Night</td></tr>
+-  <tr><td>Armed Instant</td><td>Night</td></tr>
+-  <tr><td>Armed Instant Fault</td><td>Night</td></tr>
+-  <tr><td>Ready Fault</td><td>Off</td></tr>
+-  <tr><td>Ready To Arm</td><td>Off</td></tr>
+-  <tr><td>Not Ready</td><td>Off</td></tr>
+-  <tr><td>Not Ready Fault</td><td>Off</td></tr>
+-  <tr><td>Entry Delay Active</td><td>Triggered</td></tr>
+-  <tr><td>Not Ready Alarm</td><td>Triggered</td></tr>
+-  <tr><td>Armed Stay Alarm</td><td>Triggered</td></tr>
+-  <tr><td>Armed Night Alarm</td><td>Triggered</td></tr>
+-  <tr><td>Armed Away Alarm</td><td>Triggered</td></tr>
+-</table>
+-
+-There is no available comprehensive list of states documented for the Tuxedo unit so this is compiled based on everything we've seen so far. If the plugin detects a mode not in the list, it will result in disarming the system as assuming any other state will result in a false alarm condition. This will also be logged in the logs. If this happens, please raise a bug through github and the state will be added to the mapping for appropriate handling.
+-
+-
+-## Configuration
+-The configuration options are the following:
+-
+-Minimum options:
+-```
+-"accessories": [
+-  {
+-    "accessory": "Honeywell Tuxedo Touch",
+-    "host": "myalarm.ddns.net",
+-    "alarmCode": "1234"
+-  }
+-]
+-
+-```
+-
+-All options:
+-```
+-"accessories": [
+-  {
+-    "name": "Home Security",
+-    "accessory": "Honeywell Tuxedo Touch",
+-    "host": "myalarm.ddns.net",
+-    "port": "8000",
+-    "alarmCode": "1234",
+-    "polling": true,
+-    "pollInterval": 10000,
+-    "fetchKeysBeforeEverySetCall" : false,
+-    "debug": false
+-  }
+-]
+-
+-```
+ 
+-- The **name** parameter is optional and determines the name of the security system you will see in HomeKit.
+-- The **accessory** parameter tells Homebridge which plugin to load for this accessory. Leave this exactly as described in the example config.
+-- The **host** parameter accepts the ip address or the hostname of the Tuxedo touch unit.
+-  Whilst the IP address can be the local LAN ip of the unit, the tuxedo touch unit is sometimes unresponsive when accessed through the lan ip, it seems a lot more reliable when accessed through the WAN interface.
+-  If you have a static ip which exposes the unit, you can use that, if not, setup a dynamic dns, expose your tuxedo unit through that and use it with this plugin.
+-  Though note that **if your local LAN IP works reliably, that should be your first preference**.
+-- The **port** parameter is optional and accepts the port number of the host on which the Tuxedo touch unit is available. The tuxedo API only responds over the https port(443), so if you're using port forwarding, remember to use the port that forwards to 443 on the tuxedo unit.
+-- The **alarmCode** parameter accepts your security alarm code for arming and disarming the security system.
+-- The **polling** is a boolean that specifies if the current state should be pulled on regular intervals or not.
+-  This is optional and defaults to false however using this is recommended as it will keep your Homekit status synced with the unit if the state changes outside of a Homekit operation.
+-- **pollInterval** is a number which defines the poll interval in milliseconds. Defaults to 30000.
+-- **fetchKeysBeforeEverySetCall** is currently an experimental optional parameter for units that potentially have a bug due to which the get api may return incorrect state. This may be corrected by re-fetching the API keys at the time the SET calls are being made. This should only be used if you're getting a state issue e.g. Alarm is armed in night mode but homekit is displaying off etc. When set to **true**, the plugin will re-fetch API keys before making a SET call.
+-- The **debug** parameter is boolean and turns on debug messages.
++* **Arm & Disarm:** Supports Stay, Away, Night, and Off (Disarm) modes directly from Apple Home and HomeKit automations.
++* **Background Polling:** Optional single-request polling loop that keeps Apple Home in sync with physical keypad changes and external schedules.
++* **Modern Node.js / OpenSSL 3 Support:** Configures a dedicated HTTPS agent with legacy TLS/DH cipher compatibility (`DEFAULT@SECLEVEL=0`) so it works out of the box on newer Raspberry Pi Homebridge images without global `NODE_OPTIONS` overrides.
++* **Fault Handling:** Reports `StatusFault` when the panel temporarily returns `"Not available"` or times out, rather than overwriting HomeKit with stale states.
+ 
+-## Troubleshooting tips
+-- Make sure to disable "Authentication for web server local access" from the accounts screen under settings on the tuxedo unit.
+-- If the alarm disarms itself without any operation from the user(s), check to see if your tuxedo unit is displaying a state which isn'tn in the state mapping provided above and report that through an issue on github. This will also be logged in the homebridge logs.
++---
+ 
+-## FAQ
+-- Node may throw the following warning
+-  ```
+-  Warning: Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.
+-  ```
+-  This is because the Tuxedo units come with really old certs which aren't trusted anymore, without any way to upgrade these certs, the workaround is to not check the cert.
+-- Why is this not a platform accessory and/or why does it not support the other devices controlled by tuxedo? <br>
+-  The tuxedo API has many bugs including a significant issue of not returning all devices controlled by the unit. The device api seems to only return the first device connected to the unit and not all. Given enough time and motivation, this can be achieved through the workaround of scraping the web interface.
++## Installation & Updating (Raspberry Pi Homebridge)
+ 
+-## Dev fuel
++This plugin is installed locally from a packed tarball rather than published to npm.
+ 
+-<a href="https://www.buymeacoffee.com/lockpicker" target="_blank"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" style="height: 41px !important;width: 174px !important;box-shadow: 0px 3px 2px 0px rgba(190, 190, 190, 0.5) !important;-webkit-box-shadow: 0px 3px 2px 0px rgba(190, 190, 190, 0.5) !important;" ></a>
++### First-Time Setup
++```bash
++cd ~
++git clone [https://github.com/nnelson1601/homebridge-honeywell-tuxedo-touch.git](https://github.com/nnelson1601/homebridge-honeywell-tuxedo-touch.git)
++cd homebridge-honeywell-tuxedo-touch
++npm install
++npm pack
+ 
+-## Credits
+-I used the [homebridge-http-securitysystem](https://www.npmjs.com/package/homebridge-http-securitysystem) for a while, hacked together for my personal use which inspired me to create a specific plugin for the Tuxedo touch for the benefit of all.
++cd /var/lib/homebridge
++npm install /home/homebridge/homebridge-honeywell-tuxedo-touch/homebridge-honeywell-tuxedo-touch-*.tgz
++hb-service restart
+\ No newline at end of file
+diff --git a/index.js b/index.js
+index 5a7486b..dad9b47 100644
+--- a/index.js
++++ b/index.js
+@@ -1,7 +1,6 @@
+ "use strict";
+ 
+ import CryptoJS from "crypto-js";
+-import pollingtoevent from "polling-to-event";
+ import https from "https";
+ import axios from "axios";
+ import crypto from "crypto";
+@@ -10,8 +9,6 @@ let Service, Characteristic;
+ 
+ var apibasepath = "/system_http_api/API_REV01";
+ var hPath = "API_REV01";
+-let CurrentState = 3;
+-let TargetState = 3;
+ 
+ var alarmStatus = {
+   "Armed Stay": 0,
+@@ -106,85 +103,62 @@ HoneywellTuxedoAccessory.prototype = {
+   init: function () {
+     var self = this;
+ 
+-    // Set up continuous polling if configured
+     if (self.debug) self.log("[init] Polling is set to : " + self.polling);
+-    if (self.polling) {
+-      self.log("Starting polling with an interval of %s ms", self.pollInterval);
+-      var emitterConfig = [
+-        {
+-          method: self.handleSecuritySystemCurrentStateGet.bind(this),
+-          property: "current state",
+-          characteristic: Characteristic.SecuritySystemCurrentState,
+-        },
+-        {
+-          method: self.handleSecuritySystemTargetStateGet.bind(this),
+-          property: "target state",
+-          characteristic: Characteristic.SecuritySystemTargetState,
+-        },
+-      ];
+-
+-      emitterConfig.forEach((config) => {
+-        var emitter = pollingtoevent(
+-          function (done) {
+-            config.method(function (err, result) {
+-              done(err, result);
+-            });
+-          },
+-          { longpolling: true, interval: self.pollInterval }
+-        );
++    if (!self.polling) return;
+ 
+-        emitter.on("longpoll", function (state) {
+-          if (state != 5) {
+-            self.log(
+-              "Polling noticed %s change to %s, notifying devices",
+-              config.property,
+-              state
+-            );
+-            if (config.property === "target state") {
+-              if (state == 4) {
+-                // Homekit doesn't accept a triggered value for target state, hence set the targetstate to last known target state
+-                if (self.debug)
+-                  self.log(
+-                    "Received target state 4, setting target state to lastTargetState: " +
+-                      self.lastTargetState
+-                  );
+-                self.SecuritySystem.getCharacteristic(
+-                  config.characteristic
+-                ).setValue(self.lastTargetState);
+-              } else {
+-                self.lastTargetState = state;
+-                self.SecuritySystem.getCharacteristic(
+-                  config.characteristic
+-                ).setValue(state);
+-              }
+-            } else {
+-              self.SecuritySystem.getCharacteristic(
+-                config.characteristic
+-              ).setValue(state);
++    self.log("Starting polling with an interval of %s ms", self.pollInterval);
++
++    var pollOnce = function () {
++      getAlarmMode.apply(self, [
++        function (value) {
++          var statusString = parseStatusString(value, self.log);
++          var state = alarmStatus[statusString];
++
++          if (state === undefined) {
++            if (statusString.indexOf("Secs Remaining") !== -1) {
++              return; // Transitional exit/entry delay; keep current state
+             }
++            self.log("[poll] Unknown alarm state: " + statusString);
++            return;
++          }
+ 
+-            // Set Statusfault characteristic to no fault
++          if (state === 5) {
++            // Panel returned "Not available" or "Error" — flag fault, don't overwrite with stale state
+             self.SecuritySystem.getCharacteristic(
+               Characteristic.StatusFault
+-            ).setValue(0);
+-          } else {
+-            // When state is 5, an error has been encountered
++            ).updateValue(1);
++            if (self.debug)
++              self.log(
++                "[poll] Panel unavailable (" +
++                  statusString +
++                  "), skipping state update"
++              );
++            return;
++          }
++
++          // Valid state received
++          self.lastValidCurrentState = state;
++          self.SecuritySystem.getCharacteristic(
++            Characteristic.SecuritySystemCurrentState
++          ).updateValue(state);
++
++          if (state !== 4) {
++            self.lastTargetState = state;
+             self.SecuritySystem.getCharacteristic(
+-              Characteristic.StatusFault
+-            ).setValue(1);
+-            self.log("Security system state unavailable, setting state to fault");
++              Characteristic.SecuritySystemTargetState
++            ).updateValue(state);
+           }
+-        });
+ 
+-        emitter.on("error", function (err) {
+-          self.log("Polling of %s failed, error was %s", config.property, err);
+-          // Set Statusfault characteristic to General Fault
+           self.SecuritySystem.getCharacteristic(
+             Characteristic.StatusFault
+-          ).setValue(1);
+-        });
+-      });
+-    }
++          ).updateValue(0);
++        },
++      ]);
++    };
++
++    // Run once on startup, then on the configured interval
++    pollOnce();
++    setInterval(pollOnce, self.pollInterval);
+   },
+ 
+   getServices: function () {
+@@ -217,7 +191,7 @@ HoneywellTuxedoAccessory.prototype = {
+             ", alarmStatus is: " +
+             alarmStatus[statusString]
+         );
+-      CurrentState =
++      let currentState =
+         alarmStatus[statusString] === undefined
+           ? 3
+           : alarmStatus[statusString];
+@@ -238,13 +212,13 @@ HoneywellTuxedoAccessory.prototype = {
+           "[returnCurrentState] Received value: " +
+             value +
+             ", corresponding current state: " +
+-            CurrentState
++            currentState
+         );
+ 
+-      if (CurrentState != 5) {
+-        this.lastValidCurrentState = CurrentState;
++      if (currentState != 5) {
++        this.lastValidCurrentState = currentState;
+       } else {
+-        CurrentState = this.lastValidCurrentState;
++        currentState = this.lastValidCurrentState;
+         if (this.debug)
+           this.log(
+             "[handleSecuritySystemCurrentStateGet] Current state was Not available / error, returning the last known good state: " +
+@@ -252,7 +226,7 @@ HoneywellTuxedoAccessory.prototype = {
+           );
+       }
+ 
+-      callback(null, CurrentState);
++      callback(null, currentState);
+     }
+   },
+ 
+@@ -265,17 +239,19 @@ HoneywellTuxedoAccessory.prototype = {
+ 
+     function returnTargetState(value) {
+       var statusString = parseStatusString(value, this.log);
++      let targetState;
++
+       if (statusString.indexOf("Secs Remaining") != -1) {
+-        TargetState = this.lastTargetState;
++        targetState = this.lastTargetState;
+       } else {
+-        TargetState =
++        targetState =
+           alarmStatus[statusString] === undefined
+             ? 3
+             : alarmStatus[statusString];
+ 
+         // Homekit doesn't accept a targetState of 4 (triggered) or 5 (error), return lastTargetState
+-        if (TargetState == 4 || TargetState == 5) {
+-          TargetState = this.lastTargetState;
++        if (targetState == 4 || targetState == 5) {
++          targetState = this.lastTargetState;
+           if (this.debug)
+             this.log(
+               "[handleSecuritySystemTargetStateGet] Target state was 4/5, returning lastTargetState: " +
+@@ -300,9 +276,9 @@ HoneywellTuxedoAccessory.prototype = {
+           "[returnTargetState] Received value: " +
+             value +
+             ", corresponding target state: " +
+-            TargetState
++            targetState
+         );
+-      callback(null, TargetState);
++      callback(null, targetState);
+     }
+   },
+ 
+@@ -316,15 +292,19 @@ HoneywellTuxedoAccessory.prototype = {
+           value
+       );
+ 
+-    TargetState = value;
++    this.lastTargetState = value;
+ 
+-    // Capture the last target state if it isn't disarmed
+-    if (value != 3) this.lastTargetState = value;
+-
+-    if (value == 0) armAlarm.apply(this, ["STAY", callback]);
+-    if (value == 1) armAlarm.apply(this, ["AWAY", callback]);
+-    if (value == 2) armAlarm.apply(this, ["NIGHT", callback]);
+-    if (value == 3) disarmAlarm.apply(this, [callback]);
++    if (value == 0) {
++      armAlarm.apply(this, ["STAY", callback]);
++    } else if (value == 1) {
++      armAlarm.apply(this, ["AWAY", callback]);
++    } else if (value == 2) {
++      armAlarm.apply(this, ["NIGHT", callback]);
++    } else if (value == 3) {
++      disarmAlarm.apply(this, [callback]);
++    } else {
++      callback(new Error("Invalid target state: " + value));
++    }
+   },
+ };
+ 
+@@ -335,7 +315,8 @@ function parseStatusString(value, log) {
+       return parsed.Status.toString().trim();
+     }
+   } catch (err) {
+-    if (log) log("[parseStatusString] Failed to parse response JSON: " + err.message);
++    if (log)
++      log("[parseStatusString] Failed to parse response JSON: " + err.message);
+   }
+   return "Error";
+ }
+@@ -416,14 +397,16 @@ function getAlarmMode(callback) {
+ }
+ 
+ function armAlarm(mode, callback) {
++  var self = this;
+   var pID = 1;
++  var uCode = String(this.uCode).trim();
+   var dataCnt = encryptData.apply(this, [
+     "arming=" +
+       mode +
+       "&pID=" +
+       pID +
+       "&ucode=" +
+-      parseInt(this.uCode) +
++      uCode +
+       "&operation=set",
+   ]);
+   var url = this.protocol + "://" + this.host;
+@@ -438,27 +421,30 @@ function armAlarm(mode, callback) {
+         " dataCnt: " +
+         dataCnt +
+         " header: " +
+-        header +
+-        " api_key_enc: " +
+-        this.api_key_enc
++        header
+     );
+   callAPI_POST.apply(this, [
+     url,
+     dataCnt,
+     dataCnt.length,
+     CryptoJS.HmacSHA1(header, this.api_key_enc),
+-    finishArming,
++    function (resp) {
++      var status = parseStatusString(resp, self.log);
++      if (status === "Error" || status === "Not available") {
++        callback(new Error("Failed to arm alarm: " + status));
++      } else {
++        callback(null);
++      }
++    },
+   ]);
+-
+-  function finishArming() {
+-    callback(null);
+-  }
+ }
+ 
+ function disarmAlarm(callback) {
++  var self = this;
+   var pID = 1;
++  var uCode = String(this.uCode).trim();
+   var dataCnt = encryptData.apply(this, [
+-    "pID=" + pID + "&ucode=" + parseInt(this.uCode) + "&operation=set",
++    "pID=" + pID + "&ucode=" + uCode + "&operation=set",
+   ]);
+   var url = this.protocol + "://" + this.host;
+   if (this.port != "") url += ":" + this.port;
+@@ -472,21 +458,22 @@ function disarmAlarm(callback) {
+         " dataCnt: " +
+         dataCnt +
+         " header: " +
+-        header +
+-        " api_key_enc: " +
+-        this.api_key_enc
++        header
+     );
+   callAPI_POST.apply(this, [
+     url,
+     dataCnt,
+     dataCnt.length,
+     CryptoJS.HmacSHA1(header, this.api_key_enc),
+-    finishDisarming,
++    function (resp) {
++      var status = parseStatusString(resp, self.log);
++      if (status === "Error" || status === "Not available") {
++        callback(new Error("Failed to disarm alarm: " + status));
++      } else {
++        callback(null);
++      }
++    },
+   ]);
+-
+-  function finishDisarming() {
+-    callback(null);
+-  }
+ }
+ 
+ function decryptData(data) {
+diff --git a/test-local.mjs b/test-local.mjs
+new file mode 100644
+index 0000000..f5556ea
+--- /dev/null
++++ b/test-local.mjs
+@@ -0,0 +1,95 @@
++import http from "http";
++import CryptoJS from "crypto-js";
++import registerPlugin from "./index.js";
++
++// Dummy 96-char hex private_key (64-char key + 32-char IV)
++const PRIVATE_KEY = "0123456789abcdef".repeat(6);
++const KEY = CryptoJS.enc.Hex.parse(PRIVATE_KEY.substring(0, 64));
++const IV = CryptoJS.enc.Hex.parse(PRIVATE_KEY.substring(64, 96));
++
++let mockPanelStatus = "Armed Night";
++
++function encryptResult(obj) {
++  return CryptoJS.AES.encrypt(JSON.stringify(obj), KEY, {
++    iv: IV,
++    mode: CryptoJS.mode.CBC,
++    padding: CryptoJS.pad.Pkcs7,
++  }).toString();
++}
++
++// 1. Start a mock Tuxedo Touch server
++const server = http.createServer((req, res) => {
++  if (req.url.includes("DisarmWithCode")) mockPanelStatus = "Ready To Arm";
++  if (req.url.includes("ArmWithCode")) mockPanelStatus = "Armed Night";
++
++  res.writeHead(200, { "Content-Type": "application/json" });
++  res.end(JSON.stringify({ Result: encryptResult({ Status: mockPanelStatus }) }));
++});
++
++await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
++const { port } = server.address();
++
++// 2. Minimal mock Homebridge API
++let AccessoryClass;
++const updates = [];
++
++const mockCharacteristic = (name) => ({
++  handlers: {},
++  on(event, fn) { this.handlers[event] = fn; return this; },
++  updateValue(val) { updates.push({ name, val }); return this; },
++  setValue(val) { throw new Error(`BUG: polling called setValue(${val}) on ${name} instead of updateValue!`); },
++});
++
++const mockHomebridge = {
++  hap: {
++    Service: {
++      SecuritySystem: class {
++        constructor() { this.chars = new Map(); }
++        getCharacteristic(c) {
++          if (!this.chars.has(c)) this.chars.set(c, mockCharacteristic(c));
++          return this.chars.get(c);
++        }
++      },
++      AccessoryInformation: class { setCharacteristic() { return this; } },
++    },
++    Characteristic: {
++      SecuritySystemCurrentState: "CurrentState",
++      SecuritySystemTargetState: "TargetState",
++      StatusFault: "StatusFault",
++      Manufacturer: "Manufacturer",
++    },
++  },
++  registerAccessory: (_p, _n, cls) => { AccessoryClass = cls; },
++};
++
++// 3. Instantiate plugin pointing at mock server
++registerPlugin(mockHomebridge);
++const accessory = new AccessoryClass(console.log, {
++  name: "Test Alarm",
++  protocol: "http",
++  host: "127.0.0.1",
++  port: String(port),
++  mac: "AA:BB:CC:DD:EE:FF",
++  private_key: PRIVATE_KEY,
++  alarmCode: "0123",
++  polling: true,
++  pollInterval: 500,
++  debug: false,
++});
++
++// 4. Verify initial poll -> Night (2), then remote disarm -> Off (3), then "Not available" -> Fault (1)
++const wait = (ms) => new Promise((r) => setTimeout(r, ms));
++
++await wait(300);
++console.log("After initial poll (expect Night=2):", updates.splice(0));
++
++mockPanelStatus = "Ready To Arm"; // Simulate 5:30 AM remote disarm
++await wait(600);
++console.log("After remote disarm (expect Off=3):", updates.splice(0));
++
++mockPanelStatus = "Not available"; // Simulate panel hiccup
++await wait(600);
++console.log("After Not available (expect Fault=1, no state overwrite):", updates.splice(0));
++
++server.close();
++process.exit(0);
+\ No newline at end of file
